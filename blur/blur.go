@@ -2,10 +2,11 @@ package blur
 
 import (
 	"errors"
-	"github.com/ernyoke/imger/convolution"
-	"github.com/ernyoke/imger/padding"
 	"image"
 	"math"
+
+	"github.com/ernyoke/imger/convolution"
+	"github.com/ernyoke/imger/padding"
 )
 
 // BoxGray applies average blur to a grayscale image. The amount of bluring effect depends on the kernel size, where
@@ -26,24 +27,42 @@ func BoxRGBA(img *image.RGBA, kernelSize image.Point, anchor image.Point, border
 	return convolution.ConvolveRGBA(img, kernel.Normalize(), anchor, border)
 }
 
-// GaussianBlurGray applies average blur to a grayscale image. The amount of bluring effect depends on the kernel radius
-// and sigma value. The anchor point specifies a point inside the kernel. The pixel value  will be updated after the
-// convolution was done for the given area. For border types see convolution package.
+// GaussianBlurGray applies Gaussian blur to a grayscale image. The amount of bluring effect depends on the kernel
+// radius and sigma value. For border types see convolution package.
+//
+// The Gaussian kernel is separable, so the blur is evaluated as two successive 1D convolutions (horizontal then
+// vertical) instead of one 2D convolution. With a kernel side length of L the cost drops from L^2 to 2*L
+// multiply-accumulate operations per pixel while producing the same result (up to floating point rounding) as the
+// former 2D implementation under the same radius, sigma and border mode. The intermediate image is stored at full
+// float64 precision; values are clamped and converted to uint8 only in the final step.
 func GaussianBlurGray(img *image.Gray, radius float64, sigma float64, border padding.Border) (*image.Gray, error) {
-	if radius <= 0 {
-		return nil, errors.New("radius must be bigger then 0")
+	if err := validateGaussianParams(radius, sigma); err != nil {
+		return nil, err
 	}
-	return convolution.ConvolveGray(img, generateGaussianKernel(radius, sigma).Normalize(), image.Point{X: int(math.Ceil(radius)), Y: int(math.Ceil(radius))}, border)
+	return gaussianBlurGraySeparable(img, radius, sigma, border)
 }
 
-// GaussianBlurRGBA applies average blur to an RGBA image. The amount of bluring effect depends on the kernel radius
-// and sigma value. The anchor point specifies a point inside the kernel. The pixel value  will be updated after the
-// convolution was done for the given area. For border types see convolution package.
+// GaussianBlurRGBA applies Gaussian blur to an RGBA image. The amount of bluring effect depends on the kernel radius
+// and sigma value. For border types see convolution package.
+//
+// As GaussianBlurGray, the filter is applied as two separable 1D passes. Only the R, G, B channels are filtered;
+// the alpha channel and the image bounds are preserved unchanged.
 func GaussianBlurRGBA(img *image.RGBA, radius float64, sigma float64, border padding.Border) (*image.RGBA, error) {
-	if radius <= 0 {
-		return nil, errors.New("radius must be bigger then 0")
+	if err := validateGaussianParams(radius, sigma); err != nil {
+		return nil, err
 	}
-	return convolution.ConvolveRGBA(img, generateGaussianKernel(radius, sigma).Normalize(), image.Point{X: int(math.Ceil(radius)), Y: int(math.Ceil(radius))}, border)
+	return gaussianBlurRGBASeparable(img, radius, sigma, border)
+}
+
+// validateGaussianParams rejects every parameter combination that would not define a finite positive Gaussian.
+func validateGaussianParams(radius, sigma float64) error {
+	if math.IsNaN(radius) || math.IsInf(radius, 0) || radius <= 0 {
+		return errors.New("radius must be bigger then 0")
+	}
+	if math.IsNaN(sigma) || math.IsInf(sigma, 0) || sigma <= 0 {
+		return errors.New("sigma must be bigger then 0")
+	}
+	return nil
 }
 
 // -------------------------------------------------------------------------------------------------------
@@ -55,20 +74,4 @@ func generateBoxKernel(kernelSize *image.Point) *convolution.Kernel {
 		}
 	}
 	return kernel
-}
-
-func generateGaussianKernel(radius float64, sigma float64) *convolution.Kernel {
-	length := int(math.Ceil(2*radius + 1))
-	kernel, _ := convolution.NewKernel(length, length)
-	for x := 0; x < length; x++ {
-		for y := 0; y < length; y++ {
-			kernel.Set(x, y, gaussianFunc(float64(x)-radius, float64(y)-radius, sigma))
-		}
-	}
-	return kernel
-}
-
-func gaussianFunc(x, y, sigma float64) float64 {
-	sigSqr := sigma * sigma
-	return (1.0 / (2 * math.Pi * sigSqr)) * math.Exp(-(x*x+y*y)/(2*sigSqr))
 }

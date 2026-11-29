@@ -12,6 +12,7 @@ This repository contains a collection of image processing algorithms written in 
 * Image padding (BorderConstant, BorderReplicate, BorderReflect)
 * Convolution
 * Blur (Average - Box, Gaussian)
+* Non-local means denoising (DenoiseGray, DenoiseRGBA)
 * Edge detection (Sobel, Laplacian, Canny)
 * Resize (Nearest Neighbour, Linear, Catmull-Rom, Lanczos)
 * Effects (Pixelate, Sepia, Emboss, Sharpen, Invert)
